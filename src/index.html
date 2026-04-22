@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flight Path Timelapse</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --cyan:    #00d4ff;
+  --magenta: #ff00aa;
+  --dark:    #000000;
+  --panel:   rgba(0,0,0,0.85);
+  --border:  rgba(0,212,255,0.3);
+}
+
+html, body {
+  width: 100%; height: 100%;
+  background: #000;
+  font-family: 'Courier New', monospace;
+  color: #e0e0e0;
+  overflow: hidden;
+}
+
+/* ── 9:16 container ── */
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  max-width: calc(100vh * 9/16);
+  margin: 0 auto;
+}
+
+/* ── MAP ── */
+#map {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* ── CANVAS OVERLAY ── */
+#canvas-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+/* ── HUD ── */
+#hud {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── HEADER ── */
+#header {
+  padding: 10px 12px 8px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.9) 60%, transparent);
+  pointer-events: all;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.title-icon {
+  font-size: 18px;
+  filter: drop-shadow(0 0 6px #00d4ff);
+}
+
+h1 {
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  color: var(--cyan);
+  text-shadow: 0 0 8px var(--cyan), 0 0 16px rgba(0,212,255,0.4);
+  text-transform: uppercase;
+}
+
+/* ── CLOCK ── */
+#clock {
+  font-size: 28px;
+  font-weight: bold;
+  color: #ffffff;
+  text-shadow: 0 0 12px var(--cyan), 0 0 24px rgba(0,212,255,0.5);
+  letter-spacing: 3px;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+/* ── STATS ── */
+#stats {
+  display: flex;
+  gap: 10px;
+}
+
+.stat {
+  background: rgba(0,212,255,0.08);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  flex: 1;
+  text-align: center;
+}
+
+.stat-label {
+  font-size: 8px;
+  color: #888;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.stat-value {
+  font-size: 16px;
+  color: var(--cyan);
+  font-weight: bold;
+  text-shadow: 0 0 6px var(--cyan);
+}
+
+/* ── SPACER ── */
+.spacer { flex: 1; }
+
+/* ── FOOTER ── */
+#footer {
+  padding: 8px 12px 12px;
+  background: linear-gradient(to top, rgba(0,0,0,0.92) 60%, transparent);
+  pointer-events: all;
+}
+
+/* ── TIMELINE ── */
+#timeline {
+  margin-bottom: 8px;
+  position: relative;
+}
+
+#timeline-bar {
+  position: relative;
+  height: 4px;
+  background: rgba(255,255,255,0.1);
+  border-radius: 2px;
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+
+/* Hour ticks */
+#timeline-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0%, transparent calc(100%/24 - 1px),
+    rgba(0,212,255,0.15) calc(100%/24 - 1px), rgba(0,212,255,0.15) calc(100%/24)
+  );
+}
+
+#time-slider {
+  position: absolute;
+  inset: -8px 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+
+#timeline-thumb {
+  position: absolute;
+  top: -4px;
+  width: 12px;
+  height: 12px;
+  background: var(--cyan);
+  border-radius: 50%;
+  transform: translateX(-50%);
+  box-shadow: 0 0 8px var(--cyan);
+  pointer-events: none;
+  transition: left 0.1s linear;
+}
+
+.time-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8px;
+  color: #555;
+}
+
+/* ── CONTROLS ── */
+#controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.btn {
+  background: rgba(0,212,255,0.1);
+  border: 1px solid var(--border);
+  color: var(--cyan);
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.btn:hover, .btn.active {
+  background: rgba(0,212,255,0.25);
+  box-shadow: 0 0 8px rgba(0,212,255,0.4);
+}
+
+.btn-icon {
+  padding: 5px 12px;
+  font-size: 16px;
+}
+
+.btn-group {
+  display: flex;
+  gap: 4px;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.separator {
+  color: #333;
+  font-size: 18px;
+}
+
+/* ── REGION PANEL ── */
+#region-panel {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+#region-panel .btn {
+  flex: 1;
+  font-size: 9px;
+  padding: 4px 2px;
+  letter-spacing: 0.5px;
+  text-align: center;
+}
+
+/* ── TRAIL MODE PANEL ── */
+#trail-panel {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+#trail-panel .btn {
+  flex: 1;
+  font-size: 9px;
+  padding: 4px 2px;
+  text-align: center;
+}
+
+#trail-panel .btn.active {
+  background: rgba(255,0,170,0.25);
+  border-color: rgba(255,0,170,0.5);
+  color: var(--magenta);
+  box-shadow: 0 0 8px rgba(255,0,170,0.3);
+}
+
+/* ── LEGEND ── */
+#legend {
+  position: absolute;
+  top: 110px;
+  right: 10px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+  font-size: 8px;
+  color: #888;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+/* ── TOOLTIP ── */
+#tooltip {
+  position: fixed;
+  z-index: 100;
+  background: rgba(0,0,0,0.9);
+  border: 1px solid rgba(0,212,255,0.4);
+  border-radius: 6px;
+  padding: 8px 12px;
+  pointer-events: none;
+  display: none;
+  min-width: 160px;
+}
+
+.tt-callsign {
+  font-size: 14px;
+  font-weight: bold;
+  color: var(--cyan);
+  text-shadow: 0 0 6px var(--cyan);
+  margin-bottom: 2px;
+}
+
+.tt-route {
+  font-size: 11px;
+  color: #ccc;
+  margin-bottom: 2px;
+}
+
+.tt-detail {
+  font-size: 10px;
+  color: #888;
+}
+
+/* ── PULSE BADGE ── */
+.pulse-badge {
+  display: inline-block;
+  width: 8px; height: 8px;
+  background: #ff3333;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0 rgba(255,51,51,0.6);
+  animation: pulse-ring 1.5s ease-out infinite;
+  margin-right: 4px;
+}
+
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0 rgba(255,51,51,0.6); }
+  70%  { box-shadow: 0 0 0 6px rgba(255,51,51,0); }
+  100% { box-shadow: 0 0 0 0 rgba(255,51,51,0); }
+}
+
+/* ── SCAN LINE ── */
+.scan-line {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(to right, transparent, rgba(0,212,255,0.3), transparent);
+  animation: scan 6s linear infinite;
+  z-index: 5;
+  pointer-events: none;
+}
+
+@keyframes scan {
+  from { top: 0; opacity: 0.8; }
+  80%  { opacity: 0.4; }
+  to   { top: 100%; opacity: 0; }
+}
+
+/* ── Leaflet overrides ── */
+.leaflet-control-zoom {
+  border: 1px solid var(--border) !important;
+  background: rgba(0,0,0,0.7) !important;
+}
+
+.leaflet-control-zoom a {
+  background: transparent !important;
+  color: var(--cyan) !important;
+  border-bottom-color: var(--border) !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: rgba(0,212,255,0.2) !important;
+}
+
+.leaflet-attribution-flag { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- Map layer -->
+  <div id="map"></div>
+
+  <!-- Canvas for trails & aircraft -->
+  <canvas id="canvas-overlay"></canvas>
+
+  <!-- Scan line decoration -->
+  <div class="scan-line"></div>
+
+  <!-- HUD overlay -->
+  <div id="hud">
+
+    <!-- Header -->
+    <div id="header">
+      <div class="title-row">
+        <span class="title-icon">✈</span>
+        <h1>Flight Timelapse</h1>
+        <span class="pulse-badge"></span>
+        <span style="font-size:9px;color:#555;margin-left:auto">LIVE SIM</span>
+      </div>
+
+      <div id="clock">08:00:00 UTC</div>
+
+      <div id="stats">
+        <div class="stat">
+          <div class="stat-label">Active</div>
+          <div class="stat-value" id="stat-active">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Departed</div>
+          <div class="stat-value" id="stat-total">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Distance</div>
+          <div class="stat-value" id="stat-distance">0k km</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <!-- Footer controls -->
+    <div id="footer">
+
+      <!-- Region selector -->
+      <div id="region-panel">
+        <button class="btn active" data-region="world">🌏 World</button>
+        <button class="btn" data-region="japan">🗾 Japan</button>
+        <button class="btn" data-region="europe">🇪🇺 Europe</button>
+        <button class="btn" data-region="namerica">🌎 N.America</button>
+      </div>
+
+      <!-- Trail mode -->
+      <div id="trail-panel">
+        <button class="btn active" data-trail="fade">Fade</button>
+        <button class="btn" data-trail="accumulate">Accumulate</button>
+        <button class="btn" data-trail="heatmap">Heatmap</button>
+      </div>
+
+      <!-- Timeline -->
+      <div id="timeline">
+        <div id="timeline-bar">
+          <input type="range" id="time-slider" min="0" max="1440" value="480">
+          <div id="timeline-thumb" style="left:33.3%"></div>
+        </div>
+        <div class="time-labels">
+          <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+        </div>
+      </div>
+
+      <!-- Playback controls -->
+      <div id="controls">
+        <button class="btn btn-icon" id="btn-play">⏸</button>
+        <button class="btn" id="btn-speed">1x</button>
+        <span class="separator">|</span>
+        <span style="font-size:9px;color:#555;flex:1">drag map · hover aircraft</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legend -->
+  <div id="legend">
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#00d4ff"></div>
+      <span>ANA/United</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#ff3333"></div>
+      <span>JAL/Delta</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#ffcc00"></div>
+      <span>Lufthansa</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-dot" style="background:#00aa44"></div>
+      <span>Singapore</span>
+    </div>
+  </div>
+
+  <!-- Tooltip -->
+  <div id="tooltip"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="js/data.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
